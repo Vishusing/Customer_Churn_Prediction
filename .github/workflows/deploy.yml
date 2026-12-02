@@ -1,5 +1,4 @@
-
-name: Deploy FastAPI to AWS Elastic Beanstalk
+name: Deploy FastAPI to EC2
 
 on:
   push:
@@ -8,44 +7,93 @@ on:
   workflow_dispatch:
 
 permissions:
-  id-token: write
   contents: read
+
+concurrency:
+  group: fastapi-ec2-deploy
+  cancel-in-progress: false
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+      - name: Start SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
         with:
-          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
-          aws-region: ap-south-1
+          ssh-private-key: ${{ secrets.EC2_SSH_KEY }}
 
-      - name: Verify AWS identity
-        run: aws sts get-caller-identity
-
-      - name: Create deployment package
+      - name: Configure known host
+        env:
+          EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
         run: |
-          zip -r application.zip app model requirements.txt Procfile
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$EC2_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
 
-      - name: Upload application version
+      - name: Deploy FastAPI to EC2
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
         run: |
-          aws s3 cp application.zip \
-            s3://elasticbeanstalk-ap-south-1-${{ secrets.AWS_ACCOUNT_ID }}/customer-churn-${{ github.sha }}.zip
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "ubuntu@$EC2_HOST" 'bash -s' <<'REMOTE'
+            set -Eeuo pipefail
 
-      - name: Create application version
-        run: |
-          aws elasticbeanstalk create-application-version \
-            --application-name "Customer_churn_prediction" \
-            --version-label "release-${{ github.run_id }}-${{ github.run_attempt }}" \
-            --source-bundle S3Bucket="elasticbeanstalk-ap-south-1-${{ secrets.AWS_ACCOUNT_ID }}",S3Key="customer-churn-${{ github.sha }}.zip"
+            APP_DIR=/home/ubuntu/customer-churn-prediction
+            sudo apt-get update
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y git nginx python3 python3-venv python3-pip
 
-      - name: Deploy to Elastic Beanstalk
-        run: |
-          aws elasticbeanstalk update-environment \
-            --environment-name customerchurnprediction-env \
-            --version-label "release-${{ github.run_id }}-${{ github.run_attempt }}"
+            if [ ! -d "$APP_DIR/.git" ]; then
+              git clone https://github.com/Vishusing/Customer_Churn_Prediction.git "$APP_DIR"
+            fi
+            cd "$APP_DIR"
+            git pull --ff-only origin main
+            python3 -m venv .venv
+            .venv/bin/pip install -r requirements.txt
+
+            sudo tee /etc/systemd/system/customer-churn-api.service >/dev/null <<'SERVICE'
+            [Unit]
+            Description=Customer Churn Prediction FastAPI
+            After=network.target
+
+            [Service]
+            User=ubuntu
+            WorkingDirectory=/home/ubuntu/customer-churn-prediction
+            Environment=PYTHONUNBUFFERED=1
+            ExecStart=/home/ubuntu/customer-churn-prediction/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+            Restart=on-failure
+            RestartSec=5
+
+            [Install]
+            WantedBy=multi-user.target
+          SERVICE
+
+            sudo tee /etc/nginx/sites-available/customer-churn-api >/dev/null <<'NGINX'
+            server {
+                listen 80 default_server;
+                listen [::]:80 default_server;
+                server_name _;
+
+                location / {
+                    proxy_pass http://127.0.0.1:8000;
+                    proxy_set_header Host $host;
+                    proxy_set_header X-Real-IP $remote_addr;
+                    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                    proxy_set_header X-Forwarded-Proto $scheme;
+                }
+            }
+          NGINX
+
+            sudo ln -sfn /etc/nginx/sites-available/customer-churn-api /etc/nginx/sites-enabled/customer-churn-api
+            if [ -e /etc/nginx/sites-enabled/default ]; then
+              sudo unlink /etc/nginx/sites-enabled/default
+            fi
+            sudo nginx -t
+            sudo systemctl daemon-reload
+            sudo systemctl enable customer-churn-api nginx
+            sudo systemctl restart customer-churn-api nginx
+            sudo systemctl is-active --quiet customer-churn-api
+            sudo systemctl is-active --quiet nginx
+            curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-connrefused http://127.0.0.1:8000/
+            curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-connrefused http://127.0.0.1/
+          REMOTE
