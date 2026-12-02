@@ -1,4 +1,5 @@
-name: Deploy FastAPI to EC2
+
+name: Deploy FastAPI to EC2 using SSM
 
 on:
   push:
@@ -8,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: fastapi-ec2-deploy
@@ -18,82 +20,150 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Start SSH agent
-        uses: webfactory/ssh-agent@v0.9.0
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials using OIDC
+        uses: aws-actions/configure-aws-credentials@v4
         with:
-          ssh-private-key: ${{ secrets.EC2_SSH_KEY }}
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ap-south-1
 
-      - name: Configure known host
-        env:
-          EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+      - name: Verify AWS identity
+        run: aws sts get-caller-identity
+
+      - name: Prepare deployment script
+        shell: bash
         run: |
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
-          printf '%s\n' "$EC2_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/known_hosts
+          cat > /tmp/ssm-deploy.sh <<'REMOTE'
+          #!/bin/bash
+          set -Eeuo pipefail
 
-      - name: Deploy FastAPI to EC2
-        env:
-          EC2_HOST: ${{ secrets.EC2_HOST }}
-        run: |
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "ubuntu@$EC2_HOST" 'bash -s' <<'REMOTE'
-            set -Eeuo pipefail
+          APP_DIR=/home/ubuntu/customer-churn-prediction
 
-            APP_DIR=/home/ubuntu/customer-churn-prediction
-            sudo apt-get update
-            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y git nginx python3 python3-venv python3-pip
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y git nginx python3 python3-venv python3-pip
 
-            if [ ! -d "$APP_DIR/.git" ]; then
+          if [ ! -d "$APP_DIR/.git" ]; then
               git clone https://github.com/Vishusing/Customer_Churn_Prediction.git "$APP_DIR"
-            fi
-            cd "$APP_DIR"
-            git pull --ff-only origin main
-            python3 -m venv .venv
-            .venv/bin/pip install -r requirements.txt
+          fi
 
-            sudo tee /etc/systemd/system/customer-churn-api.service >/dev/null <<'SERVICE'
-            [Unit]
-            Description=Customer Churn Prediction FastAPI
-            After=network.target
+          cd "$APP_DIR"
+          git pull --ff-only origin main
 
-            [Service]
-            User=ubuntu
-            WorkingDirectory=/home/ubuntu/customer-churn-prediction
-            Environment=PYTHONUNBUFFERED=1
-            ExecStart=/home/ubuntu/customer-churn-prediction/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
-            Restart=on-failure
-            RestartSec=5
+          python3 -m venv .venv
+          .venv/bin/pip install -r requirements.txt
 
-            [Install]
-            WantedBy=multi-user.target
+          sudo tee /etc/systemd/system/customer-churn-api.service >/dev/null <<'SERVICE'
+          [Unit]
+          Description=Customer Churn Prediction FastAPI
+          After=network.target
+
+          [Service]
+          User=ubuntu
+          WorkingDirectory=/home/ubuntu/customer-churn-prediction
+          Environment=PYTHONUNBUFFERED=1
+          ExecStart=/home/ubuntu/customer-churn-prediction/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+          Restart=on-failure
+          RestartSec=5
+
+          [Install]
+          WantedBy=multi-user.target
           SERVICE
 
-            sudo tee /etc/nginx/sites-available/customer-churn-api >/dev/null <<'NGINX'
-            server {
-                listen 80 default_server;
-                listen [::]:80 default_server;
-                server_name _;
+          sudo tee /etc/nginx/sites-available/customer-churn-api >/dev/null <<'NGINX'
+          server {
+              listen 80 default_server;
+              listen [::]:80 default_server;
+              server_name _;
 
-                location / {
-                    proxy_pass http://127.0.0.1:8000;
-                    proxy_set_header Host $host;
-                    proxy_set_header X-Real-IP $remote_addr;
-                    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-                    proxy_set_header X-Forwarded-Proto $scheme;
-                }
-            }
+              location / {
+                  proxy_pass http://127.0.0.1:8000;
+                  proxy_set_header Host $host;
+                  proxy_set_header X-Real-IP $remote_addr;
+                  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                  proxy_set_header X-Forwarded-Proto $scheme;
+              }
+          }
           NGINX
 
-            sudo ln -sfn /etc/nginx/sites-available/customer-churn-api /etc/nginx/sites-enabled/customer-churn-api
-            if [ -e /etc/nginx/sites-enabled/default ]; then
+          sudo ln -sfn /etc/nginx/sites-available/customer-churn-api /etc/nginx/sites-enabled/customer-churn-api
+
+          if [ -e /etc/nginx/sites-enabled/default ]; then
               sudo unlink /etc/nginx/sites-enabled/default
-            fi
-            sudo nginx -t
-            sudo systemctl daemon-reload
-            sudo systemctl enable customer-churn-api nginx
-            sudo systemctl restart customer-churn-api nginx
-            sudo systemctl is-active --quiet customer-churn-api
-            sudo systemctl is-active --quiet nginx
-            curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-connrefused http://127.0.0.1:8000/
-            curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-connrefused http://127.0.0.1/
+          fi
+
+          sudo nginx -t
+          sudo systemctl daemon-reload
+          sudo systemctl enable customer-churn-api nginx
+          sudo systemctl restart customer-churn-api nginx
+
+          sudo systemctl is-active --quiet customer-churn-api
+          sudo systemctl is-active --quiet nginx
+
+          curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-connrefused http://127.0.0.1:8000/
+          curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-connrefused http://127.0.0.1/
           REMOTE
+
+          jq -n --rawfile script /tmp/ssm-deploy.sh \
+            '{commands: [$script]}' > /tmp/ssm-parameters.json
+
+      - name: Send deployment command through SSM
+        id: deploy
+        shell: bash
+        env:
+          EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+        run: |
+          set -euo pipefail
+
+          COMMAND_ID=$(aws ssm send-command \
+            --instance-ids "$EC2_INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --comment "Deploy Customer Churn Prediction FastAPI" \
+            --parameters file:///tmp/ssm-parameters.json \
+            --query "Command.CommandId" \
+            --output text)
+
+          echo "command_id=$COMMAND_ID" >> "$GITHUB_OUTPUT"
+          echo "SSM command submitted: $COMMAND_ID"
+
+      - name: Wait for deployment and show logs
+        shell: bash
+        env:
+          EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+          COMMAND_ID: ${{ steps.deploy.outputs.command_id }}
+        run: |
+          set -euo pipefail
+
+          for i in $(seq 1 60); do
+            STATUS=$(aws ssm get-command-invocation \
+              --command-id "$COMMAND_ID" \
+              --instance-id "$EC2_INSTANCE_ID" \
+              --query "Status" \
+              --output text 2>/dev/null || true)
+
+            echo "Deployment status: $STATUS"
+
+            case "$STATUS" in
+              Success)
+                aws ssm get-command-invocation \
+                  --command-id "$COMMAND_ID" \
+                  --instance-id "$EC2_INSTANCE_ID" \
+                  --query "StandardOutputContent" \
+                  --output text
+                exit 0
+                ;;
+              Failed|Cancelled|TimedOut|Cancelling)
+                aws ssm get-command-invocation \
+                  --command-id "$COMMAND_ID" \
+                  --instance-id "$EC2_INSTANCE_ID" \
+                  --output json
+                exit 1
+                ;;
+            esac
+
+            sleep 10
+          done
+
+          echo "Deployment did not finish within 10 minutes."
+          exit 1
