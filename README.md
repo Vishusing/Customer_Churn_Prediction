@@ -87,7 +87,8 @@ customer-churn-prediction/
 │   └── main.py
 │
 ├── frontend/
-│   └── app.py
+│   ├── app.py
+│   └── requirements.txt
 │
 ├── model/
 │   └── customer_churn_model.pkl
@@ -138,24 +139,26 @@ git clone https://github.com/YOUR_USERNAME/customer-churn-prediction.git
 cd customer-churn-prediction
 ```
 
-### 3. Create a Virtual Environment
+### 3. Install Component Dependencies
+
+Install backend and frontend dependencies separately. The backend manifest is
+`requirements.txt`; `frontend/requirements.txt` contains only what the Streamlit
+app needs.
+
+For the backend, open a terminal at the project root:
 
 ```bash
-python -m venv venv
-```
-
-### 4. Activate Virtual Environment
-
-For Windows:
-
-```bash
-venv\Scripts\activate
-```
-
-### 5. Install Dependencies
-
-```bash
+python -m venv .venv-backend
+.venv-backend\Scripts\activate
 pip install -r requirements.txt
+```
+
+For the frontend, use a second terminal at the project root:
+
+```bash
+python -m venv .venv-frontend
+.venv-frontend\Scripts\activate
+pip install -r frontend/requirements.txt
 ```
 
 **Note:** The scikit-learn version must match the version used during model training. This project uses scikit-learn 1.6.1.
@@ -187,7 +190,7 @@ http://127.0.0.1:8000/docs
 
 ### 3. Start Streamlit Frontend
 
-Open a second terminal:
+In the frontend terminal:
 
 ```bash
 streamlit run frontend/app.py
@@ -198,6 +201,41 @@ Frontend URL:
 http://localhost:8501
 
 **Important:** Keep the FastAPI backend running while using the Streamlit frontend.
+
+## CI/CD to Render
+
+The GitHub Actions workflow validates both Docker targets on pull requests and
+pushes to `main`. After a successful push to `main`, it publishes the backend
+image to Docker Hub as both `latest` and `sha-<commit>`, then triggers a Render
+deploy of that exact commit-tagged image. Render deploys the frontend from
+GitHub after the workflow checks pass.
+
+### GitHub setup
+
+Create a Docker Hub repository named `customer-churn-prediction-api` (public, or
+configure a Docker Hub pull credential in Render). Add these GitHub Actions
+repository secrets under **Settings → Secrets and variables → Actions**:
+
+- `DOCKERHUB_USERNAME`: Docker Hub account name.
+- `DOCKERHUB_TOKEN`: Docker Hub access token with permission to push images.
+- `RENDER_BACKEND_DEPLOY_HOOK_URL`: deploy hook URL from the Render backend
+  service's **Settings → Deploy Hook**.
+
+### Render setup
+
+1. Create a Render web service from **Existing Image** with
+   `docker.io/<DOCKERHUB_USERNAME>/customer-churn-prediction-api:latest`.
+   If the Docker Hub repository is private, add its read credential in Render.
+2. Set the backend service's `PORT` environment variable to `8000` and its
+   health check path to `/`. The backend image listens on port 8000.
+3. In Render, create a Blueprint from this GitHub repository and select the
+   `main` branch. [render.yaml](render.yaml) configures the GitHub-backed
+   frontend service with the `frontend/` directory as its root. Set its
+   prompted `API_URL` value to the backend's public URL ending in `/predict`,
+   such as `https://your-api.onrender.com/predict`.
+
+The backend image deploy hook sends Render a URL-encoded `imgURL` containing
+the exact SHA tag, so Render deploys the image produced by that workflow run.
 
 ## Run with Docker
 
