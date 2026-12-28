@@ -72,12 +72,12 @@ jobs:
             docker.io/${{ secrets.DOCKERHUB_USERNAME }}/customer-churn-prediction-api:latest
             docker.io/${{ secrets.DOCKERHUB_USERNAME }}/customer-churn-prediction-api:sha-${{ github.sha }}
 
-  - name: Deploy backend image to Render
-    env:
-      RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_BACKEND_DEPLOY_HOOK_URL }}
-    run: |
-    image_url="docker.io/${{ secrets.DOCKERHUB_USERNAME }}/customer-churn-prediction-api:sha-${GITHUB_SHA}"
+      - name: Deploy backend image to Render
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_BACKEND_DEPLOY_HOOK_URL }}
+        run: |
+          image_url="docker.io/${{ secrets.DOCKERHUB_USERNAME }}/customer-churn-prediction-api:sha-${GITHUB_SHA}"
 
-    curl --fail-with-body --show-error --silent --get \
-      --data-urlencode "imgURL=${image_url}" \
-      "${RENDER_DEPLOY_HOOK_URL}"
+          curl --fail-with-body --show-error --silent --get \
+            --data-urlencode "imgURL=${image_url}" \
+            "${RENDER_DEPLOY_HOOK_URL}"
