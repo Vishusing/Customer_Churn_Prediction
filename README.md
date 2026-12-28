@@ -199,6 +199,25 @@ http://localhost:8501
 
 **Important:** Keep the FastAPI backend running while using the Streamlit frontend.
 
+## Run with Docker
+
+Install Docker Desktop (or Docker Engine with the Compose plugin), then run from the
+repository root:
+
+```bash
+docker compose up --build
+```
+
+Open the dashboard at <http://localhost:8501>. The API docs are available locally at
+<http://localhost:8000/docs>; the API port is bound to loopback and is not exposed
+to other machines. The frontend connects to the API over the Compose network.
+
+Stop the containers with:
+
+```bash
+docker compose down
+```
+
 ## API Documentation
 
 ### POST /predict
@@ -218,13 +237,15 @@ Accepts customer information and returns a churn prediction with its probability
 
 ## Deployment Architecture
 
-The application can be deployed using separate frontend and backend hosting services.
+The Streamlit frontend and FastAPI backend run as separate Docker Compose
+services. On AWS, host the containers behind an HTTPS ingress and keep the API
+private; only the dashboard should be reachable from the internet.
 
 ```mermaid
 flowchart TD
-    A[End User] --> B[Streamlit Community Cloud]
-    B -->|HTTPS Request| C[Render / Cloud Run]
-    C --> D[FastAPI REST API]
+    A[End User] -->|HTTPS| B[AWS HTTPS Ingress]
+    B --> C[Streamlit Container]
+    C -->|Private Docker Network| D[FastAPI Container]
     D --> E[Machine Learning Model]
     E --> F[Prediction Response]
     F --> B
@@ -239,16 +260,15 @@ flowchart TD
 
 | Component | Platform |
 |---|---|
-| Frontend | Streamlit Community Cloud |
-| Backend | Render |
-| Cloud Alternative | AWS / GCP / Azure |
+| Streamlit frontend and FastAPI backend | Docker Compose on an AWS container host |
+| Public access | HTTPS ingress |
 | Containerization | Docker |
 
 ## Future Improvements
 
 - [ ] Add model evaluation visualizations.
 - [ ] Implement model tracking using MLflow.
-- [ ] Add Docker containerization.
+- [x] Add Docker containerization.
 - [ ] Implement CI/CD using GitHub Actions.
 - [ ] Add model monitoring and performance tracking.
 - [ ] Develop an advanced customer analytics dashboard.

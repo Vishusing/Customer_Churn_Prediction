@@ -4,6 +4,6 @@ pandas
 scikit-learn==1.6.1
 joblib
 pydantic
-streamlit
+streamlit>=1.50
 requests
 python-dotenv

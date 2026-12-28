@@ -1,0 +1,30 @@
+services:
+  api:
+    image: customer-churn-prediction:local
+    build: .
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=3)
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  frontend:
+    image: customer-churn-prediction:local
+    command: streamlit run frontend/app.py --server.address=0.0.0.0 --server.port=8501
+    environment:
+      API_URL: http://api:8000/predict
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    ports:
+      - "8501:8501"
