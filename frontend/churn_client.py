@@ -44,7 +44,10 @@ MAX_ROWS = 1000
 
 def predict(api_url, customer, session=None):
     """Return (churn probability, predicted to churn) for one customer."""
-    response = (session or requests).post(api_url, json=customer, timeout=30)
+    endpoint = api_url.rstrip("/")
+    if not endpoint.endswith("/predict"):
+        endpoint += "/predict"
+    response = (session or requests).post(endpoint, json=customer, timeout=30)
     response.raise_for_status()
     result = response.json()
     return float(result["churn_probability"]), int(result["prediction"]) == 1
