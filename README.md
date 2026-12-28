@@ -1,338 +1,237 @@
-
 # Customer Churn Prediction
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Python-3.11-blue?logo=python" />
-  <img src="https://img.shields.io/badge/Machine%20Learning-Scikit--Learn-orange?logo=scikitlearn" />
-  <img src="https://img.shields.io/badge/Backend-FastAPI-009688?logo=fastapi" />
-  <img src="https://img.shields.io/badge/Frontend-Streamlit-FF4B4B?logo=streamlit" />
-  <img src="https://img.shields.io/badge/Status-Completed-success" />
-</p>
+A customer churn prediction app with a Streamlit dashboard, a FastAPI inference
+service, and a serialized scikit-learn model. Score customers individually or
+upload a CSV of up to 1,000 customers.
 
-<p align="center">
-  An end-to-end Machine Learning application that predicts customer churn using customer information, account details, and service usage patterns.
-</p>
+![Customer Churn Prediction dashboard](screenshots/dashboard.png)
 
----
+## What it does
 
-## Project Overview
+- Collects customer, account, and service details in an interactive form.
+- Returns a churn prediction and probability, with a low, medium, or high risk
+  label.
+- Compares the prediction with model scores for selected retention offers.
+- Scores customer CSV files, validates required values, and lets you download
+  the results.
+- Keeps the frontend and backend dependencies and deployments separate.
 
-Customer churn is a major challenge for businesses, especially subscription-based companies.
+Risk scores and offer comparisons are model outputs, not guarantees that a
+customer will churn or that an offer will retain them.
 
-This application uses a Machine Learning classification model to predict whether a customer is likely to leave a company and estimate the probability of churn.
+## Architecture
 
-The project integrates Machine Learning with FastAPI and Streamlit to provide a complete end-to-end prediction application.
-
-## Application Preview
-
-<!-- Add your application screenshot here -->
-
-<p align="center">
-  <img src="screenshots/dashboard.png" width="85%" alt="Customer Churn Prediction Dashboard"/>
-</p>
-
-## Features
-
-- Customer churn prediction using Machine Learning.
-- Data preprocessing and feature transformation.
-- Scikit-learn model pipeline.
-- FastAPI REST API integration.
-- Interactive Streamlit dashboard.
-- Churn probability calculation.
-- API input validation and error handling.
-- Modular frontend and backend architecture.
-
-## Technology Stack
-
-| Category | Technology |
-|---|---|
-| Programming Language | Python |
-| Data Processing | Pandas, NumPy |
-| Machine Learning | Scikit-learn |
-| Model Serialization | Joblib |
-| Backend | FastAPI |
-| Frontend | Streamlit |
-| API Testing | Swagger UI |
-| Version Control | Git and GitHub |
-
-## Project Architecture
+The Streamlit app sends requests from its server to the FastAPI service; the
+browser does not call the prediction API directly.
 
 ```mermaid
-flowchart TD
-    A[User] --> B[Streamlit Frontend]
-    B -->|HTTP REST API Request| C[FastAPI Backend]
-    C --> D[Input Validation]
-    D --> E[Data Preprocessing]
-    E --> F[Trained ML Pipeline]
-    F --> G[Churn Prediction]
-    F --> H[Churn Probability]
-    G --> I[API Response]
-    H --> I
-    I --> B
-    B --> J[Display Prediction Results]
-
-    style A fill:#dbeafe,stroke:#2563eb
-    style B fill:#ffdddd,stroke:#ff4b4b
-    style C fill:#d1fae5,stroke:#059669
-    style F fill:#ede9fe,stroke:#7c3aed
-    style J fill:#dcfce7,stroke:#16a34a
+flowchart LR
+    U[User's browser] --> F[Streamlit frontend]
+    F -->|HTTP POST /predict| A[FastAPI backend]
+    A --> V[Pydantic input validation]
+    V --> M[Serialized scikit-learn model]
+    M --> R[Prediction and probability]
+    R --> F
 ```
 
-## Project Structure
+In production, Render runs the frontend from this GitHub repository and pulls
+the backend's prebuilt Docker image from Docker Hub. Locally, Docker Compose
+runs both services on a private Compose network.
+
+## Repository layout
 
 ```text
-customer-churn-prediction/
-│
-├── app/
-│   └── main.py
-│
+.
+├── .github/workflows/ci-cd.yml   # Build, publish, and deploy workflow
+├── app/main.py                   # FastAPI API and model inference
 ├── frontend/
-│   ├── app.py
-│   └── requirements.txt
-│
-├── model/
-│   └── customer_churn_model.pkl
-│
-├── data/
-│
-├── notebooks/
-│
-├── screenshots/
-│   └── dashboard.png
-│
-├── requirements.txt
-├── .gitignore
-└── README.md
+│   ├── app.py                    # Streamlit dashboard
+│   ├── churn_client.py           # API client and CSV validation
+│   └── requirements.txt          # Frontend-only dependencies
+├── model/customer_churn_model.pkl
+├── screenshots/dashboard.png
+├── Dockerfile                    # Separate backend and frontend targets
+├── docker-compose.yml            # Local two-service setup
+├── render.yaml                   # Render frontend service
+├── requirements.txt              # Backend-only dependencies
+└── .env.example                  # Local configuration example
 ```
 
-## Machine Learning Workflow
+## API
 
-```mermaid
-flowchart TD
-    A[Data Collection] --> B[Data Cleaning]
-    B --> C[Exploratory Data Analysis]
-    C --> D[Feature Engineering]
-    D --> E[Data Preprocessing]
-    E --> F[Model Training]
-    F --> G[Model Evaluation]
-    G --> H[Model Serialization]
-    H --> I[FastAPI Integration]
-    I --> J[Streamlit Integration]
-    J --> K[Deployment]
+The backend exposes:
 
-    style A fill:#dbeafe,stroke:#2563eb
-    style F fill:#ede9fe,stroke:#7c3aed
-    style K fill:#dcfce7,stroke:#16a34a
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/` | Check that the API is running |
+| `POST` | `/predict` | Return a churn prediction |
+
+`POST /predict` expects JSON with these fields:
+`gender`, `SeniorCitizen`, `Partner`, `Dependents`, `tenure`, `PhoneService`,
+`MultipleLines`, `InternetService`, `OnlineSecurity`, `OnlineBackup`,
+`DeviceProtection`, `TechSupport`, `StreamingTV`, `StreamingMovies`, `Contract`,
+`PaperlessBilling`, `PaymentMethod`, `MonthlyCharges`, and `TotalCharges`.
+
+Example request:
+
+```json
+{
+  "gender": "Female",
+  "SeniorCitizen": 0,
+  "Partner": "No",
+  "Dependents": "No",
+  "tenure": 12,
+  "PhoneService": "Yes",
+  "MultipleLines": "No",
+  "InternetService": "DSL",
+  "OnlineSecurity": "No",
+  "OnlineBackup": "Yes",
+  "DeviceProtection": "No",
+  "TechSupport": "No",
+  "StreamingTV": "No",
+  "StreamingMovies": "No",
+  "Contract": "Month-to-month",
+  "PaperlessBilling": "Yes",
+  "PaymentMethod": "Electronic check",
+  "MonthlyCharges": 55.5,
+  "TotalCharges": 666.0
+}
 ```
 
-## Installation and Setup
+Example response:
 
-### 1. Clone the Repository
+```json
+{
+  "prediction": 0,
+  "churn_status": "Unlikely to Churn",
+  "churn_probability": 0.1234
+}
+```
+
+The response values above are illustrative. Interactive API documentation is
+available at `/docs` while the backend is running.
+
+## Run locally with Python
+
+Use Python 3.11, matching the backend Docker image. Install each component in
+its own virtual environment.
+
+Clone the repository:
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/customer-churn-prediction.git
+git clone https://github.com/Vishusing/Customer_Churn_Prediction.git
+cd Customer_Churn_Prediction
 ```
 
-### 2. Navigate to the Project Directory
+### Backend
 
-```bash
-cd customer-churn-prediction
-```
+From the repository root:
 
-### 3. Install Component Dependencies
-
-Install backend and frontend dependencies separately. The backend manifest is
-`requirements.txt`; `frontend/requirements.txt` contains only what the Streamlit
-app needs.
-
-For the backend, open a terminal at the project root:
-
-```bash
+```powershell
 python -m venv .venv-backend
-.venv-backend\Scripts\activate
+.\.venv-backend\Scripts\Activate.ps1
 pip install -r requirements.txt
-```
-
-For the frontend, use a second terminal at the project root:
-
-```bash
-python -m venv .venv-frontend
-.venv-frontend\Scripts\activate
-pip install -r frontend/requirements.txt
-```
-
-**Note:** The scikit-learn version must match the version used during model training. This project uses scikit-learn 1.6.1.
-
-## Running the Application
-
-The application consists of two independent components:
-
-- FastAPI Backend
-- Streamlit Frontend
-
-### 1. Start FastAPI Backend
-
-Open the first terminal:
-
-```bash
 uvicorn app.main:app --reload
 ```
 
-Backend URL:
+For macOS/Linux, activate with
+`source .venv-backend/bin/activate` instead.
 
-http://127.0.0.1:8000
+The API is available at <http://127.0.0.1:8000>; its docs are at
+<http://127.0.0.1:8000/docs>.
 
-### 2. Access API Documentation
+### Frontend
 
-Open your browser:
+Open a second terminal at the repository root:
 
-http://127.0.0.1:8000/docs
-
-### 3. Start Streamlit Frontend
-
-In the frontend terminal:
-
-```bash
+```powershell
+python -m venv .venv-frontend
+.\.venv-frontend\Scripts\Activate.ps1
+pip install -r frontend/requirements.txt
 streamlit run frontend/app.py
 ```
 
-Frontend URL:
+For macOS/Linux, activate with
+`source .venv-frontend/bin/activate` instead.
 
-http://localhost:8501
+Open <http://localhost:8501>. By default, the frontend calls
+`http://127.0.0.1:8000/predict`. To use another backend, set `API_URL` to its
+prediction endpoint before starting Streamlit. The optional `.env.example`
+shows local configuration; copy it to `.env` if you want to configure values
+there. The backend's `MODEL_PATH` can point to a different model file.
 
-**Important:** Keep the FastAPI backend running while using the Streamlit frontend.
+## Run with Docker Compose
 
-## CI/CD to Render
-
-The GitHub Actions workflow validates both Docker targets on pull requests and
-pushes to `main`. After a successful push to `main`, it publishes the backend
-image to Docker Hub as both `latest` and `sha-<commit>`, then triggers a Render
-deploy of that exact commit-tagged image. Render deploys the frontend from
-GitHub after the workflow checks pass.
-
-### GitHub setup
-
-Create a Docker Hub repository named `customer-churn-prediction-api` (public, or
-configure a Docker Hub pull credential in Render). Add these GitHub Actions
-repository secrets under **Settings → Secrets and variables → Actions**:
-
-- `DOCKERHUB_USERNAME`: Docker Hub account name.
-- `DOCKERHUB_TOKEN`: Docker Hub access token with permission to push images.
-- `RENDER_BACKEND_DEPLOY_HOOK_URL`: deploy hook URL from the Render backend
-  service's **Settings → Deploy Hook**.
-
-### Render setup
-
-1. Create a Render web service from **Existing Image** with
-   `docker.io/<DOCKERHUB_USERNAME>/customer-churn-prediction-api:latest`.
-   If the Docker Hub repository is private, add its read credential in Render.
-2. Set the backend service's `PORT` environment variable to `8000` and its
-   health check path to `/`. The backend image listens on port 8000.
-3. In Render, create a Blueprint from this GitHub repository and select the
-   `main` branch. [render.yaml](render.yaml) configures the GitHub-backed
-   frontend service with the `frontend/` directory as its root. Set its
-   prompted `API_URL` value to the backend's public URL ending in `/predict`,
-   such as `https://your-api.onrender.com/predict`.
-
-The backend image deploy hook sends Render a URL-encoded `imgURL` containing
-the exact SHA tag, so Render deploys the image produced by that workflow run.
-
-## Run with Docker
-
-Install Docker Desktop (or Docker Engine with the Compose plugin), then run from the
-repository root:
+From the repository root:
 
 ```bash
 docker compose up --build
 ```
 
-Open the dashboard at <http://localhost:8501>. The API docs are available locally at
-<http://localhost:8000/docs>; the API port is bound to loopback and is not exposed
-to other machines. The frontend connects to the API over the Compose network.
+Open the dashboard at <http://localhost:8501> and API docs at
+<http://localhost:8000/docs>. Compose builds the `backend` and `frontend`
+Dockerfile targets separately. The frontend reaches the API at
+`http://api:8000/predict` over the Compose network; the API port is published
+only on the local machine.
 
-Stop the containers with:
+Stop the services with:
 
 ```bash
 docker compose down
 ```
 
-## API Documentation
+## Deploy to Render
 
-### POST /predict
+The deployment uses two Render services:
 
-Accepts customer information and returns a churn prediction with its probability.
+- **Backend:** an image-backed web service that pulls
+  `docker.io/<DOCKERHUB_USERNAME>/customer-churn-prediction-api` from Docker Hub.
+- **Frontend:** a Python web service built from the `frontend/` directory in
+  this GitHub repository, configured by [`render.yaml`](render.yaml).
 
-**Example Response:**
+### Configure GitHub and Docker Hub
 
-```json
-{
-  "prediction": "Yes",
-  "churn_probability": 0.75
-}
-```
+1. Create a Docker Hub repository named `customer-churn-prediction-api`.
+   It can be public; for a private repository, also configure a Docker Hub
+   read credential in Render.
+2. Add these repository secrets in GitHub under **Settings → Secrets and
+   variables → Actions**:
+   - `DOCKERHUB_USERNAME`: Docker Hub account name.
+   - `DOCKERHUB_TOKEN`: Docker Hub access token that can push to the repository.
+   - `RENDER_BACKEND_DEPLOY_HOOK_URL`: deploy hook URL for the backend Render
+     service.
 
-*Illustrative response only.*
+### Configure Render
 
-## Deployment Architecture
+1. Create a Render web service using **Existing Image** and image URL
+   `docker.io/<DOCKERHUB_USERNAME>/customer-churn-prediction-api:latest`.
+   Add a registry credential if the Docker Hub repository is private.
+2. Set the backend service's `PORT` environment variable to `8000` and its
+   health check path to `/`. The backend image listens on port 8000.
+3. Create a Render Blueprint from this repository's `main` branch. It defines
+   the GitHub-backed frontend service. Provide that service's prompted `API_URL`
+   value, using the backend's public URL ending in `/predict` (for example,
+   `https://your-api.onrender.com/predict`).
 
-The Streamlit frontend and FastAPI backend run as separate Docker Compose
-services. On AWS, host the containers behind an HTTPS ingress and keep the API
-private; only the dashboard should be reachable from the internet.
+### What the workflow deploys
 
-```mermaid
-flowchart TD
-    A[End User] -->|HTTPS| B[AWS HTTPS Ingress]
-    B --> C[Streamlit Container]
-    C -->|Private Docker Network| D[FastAPI Container]
-    D --> E[Machine Learning Model]
-    E --> F[Prediction Response]
-    F --> B
+The GitHub Actions workflow runs for pull requests targeting `main` and for
+pushes to `main`. It validates the Compose configuration and builds both
+Docker targets. On a successful push to `main`, it pushes the backend image
+with `latest` and `sha-<commit>` tags, then calls the backend Render deploy
+hook with the exact SHA-tagged image.
 
-    style A fill:#dbeafe,stroke:#2563eb
-    style B fill:#ffdddd,stroke:#ff4b4b
-    style C fill:#d1fae5,stroke:#059669
-    style E fill:#ede9fe,stroke:#7c3aed
-```
+Render deploys the frontend from GitHub after the workflow checks pass. It
+installs `frontend/requirements.txt` and starts Streamlit on Render's `$PORT`.
+The frontend is not published as a Docker Hub image.
 
-### Recommended Deployment Platforms
+## Dependency split
 
-| Component | Platform |
-|---|---|
-| Streamlit frontend and FastAPI backend | Docker Compose on an AWS container host |
-| Public access | HTTPS ingress |
-| Containerization | Docker |
+- `requirements.txt`: FastAPI backend, model inference, and model loading.
+  The scikit-learn version is pinned to `1.6.1` to match the serialized model.
+- `frontend/requirements.txt`: Streamlit UI, HTTP client, and CSV processing.
 
-## Future Improvements
-
-- [ ] Add model evaluation visualizations.
-- [ ] Implement model tracking using MLflow.
-- [x] Add Docker containerization.
-- [ ] Implement CI/CD using GitHub Actions.
-- [ ] Add model monitoring and performance tracking.
-- [ ] Develop an advanced customer analytics dashboard.
-- [ ] Improve model performance through hyperparameter tuning.
-
-## Learning Outcomes
-
-This project demonstrates practical experience with:
-
-- Machine Learning model development.
-- Data preprocessing and classification.
-- REST API development using FastAPI.
-- Frontend integration using Streamlit.
-- Model serialization and inference.
-- End-to-end ML application development.
-- Git and GitHub project management.
-- ML application deployment.
-
-## Author
-
-**Vishal**
-
-GitHub: https://github.com/Vishusing
-
----
-
-<p align="center">
-  If you find this project useful, consider giving it a ⭐ on GitHub!
-</p>
+The Render backend API is publicly reachable when deployed as a web service
+and currently has no authentication or rate limiting. Do not send sensitive
+customer data to a public deployment without adding appropriate access
+controls.
