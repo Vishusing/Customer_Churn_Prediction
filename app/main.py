@@ -58,7 +58,7 @@ class Customer(BaseModel):
     TotalCharges: float
 
 
-@app.get("/" ,methods=["GET", "HEAD"])
+@app.get("/")
 def home():
     return {"message": "Customer Churn Prediction API is running"}
 
